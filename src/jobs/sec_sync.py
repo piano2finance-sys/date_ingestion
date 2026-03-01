@@ -14,28 +14,75 @@ class SecSyncJob(JobBase):
         print(f"[{self.job_name}] Planning SEC sync for recent 10-K, 10-Q, and company facts...")
 
     def pull_raw(self) -> List[Dict[str, Any]]:
-        # Mock pulling SEC RSS or Company Facts API
-        return [
-            {
-                "cik": "0000320193", # AAPL
-                "accession_number": f"0000320193-24-001002",
-                "form_type": "10-K",
-                "filed_date": datetime.now().strftime("%Y-%m-%d"),
-                "facts": [
-                    {"name": "Revenues", "value": 383285000000},
-                    {"name": "NetIncomeLoss", "value": 96995000000}
-                ]
-            },
-            {
-                "cik": "0001318605", # TSLA
-                "accession_number": f"0001318605-24-001003",
-                "form_type": "10-Q",
-                "filed_date": datetime.now().strftime("%Y-%m-%d"),
-                "facts": [
-                    {"name": "Revenues", "value": 25182000000},
-                ]
-            }
-        ]
+        import requests
+        print(f"[{self.job_name}] Pulling SEC sync for recent 10-K, 10-Q, and company facts...")
+        
+        headers = {
+            "User-Agent": "SovereignFinancialIntelligence/1.0 (contact@example.com)"
+        }
+        
+        # Test targets
+        target_ciks = ["0000320193", "0001318605"]
+        raw_data = []
+        
+        for cik in target_ciks:
+            try:
+                # 1. Fetch submissions to get latest forms
+                sub_url = f"https://data.sec.gov/submissions/CIK{cik}.json"
+                sub_resp = requests.get(sub_url, headers=headers)
+                sub_resp.raise_for_status()
+                
+                filings = sub_resp.json().get("filings", {}).get("recent", {})
+                
+                # Find the most recent 10-K or 10-Q
+                accession_number = None
+                form_type = None
+                filed_date = None
+                
+                if "form" in filings:
+                    for i, form in enumerate(filings["form"]):
+                        if form in ["10-K", "10-Q"]:
+                            accession_number = filings["accessionNumber"][i].replace("-", "")
+                            form_type = form
+                            filed_date = filings["filingDate"][i]
+                            break
+                            
+                if not accession_number:
+                    continue
+                    
+                # 2. Fetch Facts
+                facts_url = f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json"
+                facts_resp = requests.get(facts_url, headers=headers)
+                facts_resp.raise_for_status()
+                facts_data = facts_resp.json()
+                
+                us_gaap = facts_data.get("facts", {}).get("us-gaap", {})
+                
+                extracted_facts = []
+                # Simple extraction of a few key metrics if they exist
+                for metric in ["Revenues", "NetIncomeLoss", "Assets"]:
+                    if metric in us_gaap:
+                        # Get the most recent fact
+                        units = us_gaap[metric].get("units", {})
+                        if "USD" in units:
+                            latest_fact = units["USD"][-1]
+                            extracted_facts.append({
+                                "name": metric,
+                                "value": latest_fact.get("val")
+                            })
+                            
+                raw_data.append({
+                    "cik": cik,
+                    "accession_number": accession_number,
+                    "form_type": form_type,
+                    "filed_date": filed_date,
+                    "facts": extracted_facts
+                })
+                
+            except Exception as e:
+                print(f"[{self.job_name}] Error fetching CIK {cik}: {e}")
+                
+        return raw_data
 
     def normalize(self, raw_data: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         return raw_data  # Mock is already clean enough for load

@@ -18,27 +18,56 @@ class XCollectJob(JobBase):
         return f"x_{uuid.uuid5(uuid.NAMESPACE_DNS, text).hex[:10]}"
 
     def pull_raw(self) -> List[Dict[str, Any]]:
-        # Mock pulling from a social API
-        return [
-            {
-                "id": self._hash_text("Bullish on $AAPL earnings next week! $MSFT looks weak."),
-                "text": "Bullish on $AAPL earnings next week! $MSFT looks weak.",
-                "author": "FintwitGuru",
-                "created_at": datetime.now(timezone.utc).isoformat()
-            },
-            {
-                "id": self._hash_text("Just bought some $TSLA calls. Market is crazy today."),
-                "text": "Just bought some $TSLA calls. Market is crazy today.",
-                "author": "DayTraderPro",
-                "created_at": datetime.now(timezone.utc).isoformat()
-            },
-            {
-                "id": self._hash_text("What a beautiful day to go outside. Touch grass. No finance here."),
-                "text": "What a beautiful day to go outside. Touch grass. No finance here.",
-                "author": "RandomUser",
-                "created_at": datetime.now(timezone.utc).isoformat()
-            }
-        ]
+        import subprocess
+        import json
+        import os
+        from datetime import datetime
+        from dateutil import parser
+        
+        print(f"[{self.job_name}] Pulling latest tweets from X via bird CLI...")
+        
+        query = "$AAPL OR $MSFT OR $TSLA"
+        
+        env = os.environ.copy()
+        # Read from the specified credentials location
+        with open("/Users/trade/.openclaw/workspace/.env", "r") as f:
+            for line in f:
+                if line.startswith("AUTH_TOKEN="):
+                    env["AUTH_TOKEN"] = line.strip().split("=")[1]
+                elif line.startswith("CT0="):
+                    env["CT0"] = line.strip().split("=")[1]
+        
+        try:
+            result = subprocess.run(
+                ["bird", "search", query, "--json"], 
+                capture_output=True, 
+                text=True, 
+                env=env,
+                check=True
+            )
+            
+            cli_output = json.loads(result.stdout)
+            
+            raw_data = []
+            for item in cli_output:
+                # Convert twitter date format to ISO string for consistency
+                # Twitter format example: "Sun Feb 22 22:25:51 +0000 2026"
+                dt = parser.parse(item["createdAt"])
+                
+                raw_data.append({
+                    "id": f"x_{item['id']}",
+                    "text": item["text"],
+                    "author": item["author"]["username"] if "author" in item else "Unknown",
+                    "created_at": dt.isoformat()
+                })
+            return raw_data
+            
+        except subprocess.CalledProcessError as e:
+            print(f"[{self.job_name}] Subprocess error calling bird CLI: {e.stderr}")
+            return []
+        except Exception as e:
+            print(f"[{self.job_name}] Error parsing bird CLI: {e}")
+            return []
 
     def normalize(self, raw_data: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         normalized = []
