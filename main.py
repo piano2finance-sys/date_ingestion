@@ -3,7 +3,10 @@ from src.jobs.security_master import SecurityMasterJob
 from src.jobs.x_collect import XCollectJob
 from src.jobs.sec_sync import SecSyncJob
 from src.jobs.sync_13f import Sync13FJob
+from src.jobs.news_collect import NewsCollectJob
+from src.jobs.price_sync import PriceSyncJob
 from src.features.builder import FeatureBuilder
+from src.jobs.graph_sync import GraphSyncJob
 
 def main():
     print("--- Starting Sovereign Financial Intelligence Pipeline ---")
@@ -24,10 +27,22 @@ def main():
     # 4. Run 13F Sync (Simulates quarterly/weekly sync)
     f13 = Sync13FJob(db)
     f13.execute()
+
+    # 5. Macro News Collection (Daily)
+    nc = NewsCollectJob(db)
+    nc.execute()
     
-    # 5. Run Feature Builder (Nightly)
+    # 6. Market Pricing Sync
+    ps = PriceSyncJob(db)
+    ps.execute()
+    
+    # 6. Run Feature Builder (Nightly)
     fb = FeatureBuilder(db)
     fb.execute()
+
+    # 7. Push to Knowledge Graph
+    gs = GraphSyncJob(db)
+    gs.execute()
     
     print("--- Pipeline Execution Complete ---")
 

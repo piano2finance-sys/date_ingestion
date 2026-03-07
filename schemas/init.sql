@@ -29,6 +29,7 @@ CREATE TABLE raw_posts (
     source_time_utc TIMESTAMP WITH TIME ZONE NOT NULL,
     author VARCHAR(255) NOT NULL,
     content TEXT NOT NULL,
+    embedding TEXT,
     trace_id VARCHAR(255) NOT NULL,
     first_seen_utc TIMESTAMP WITH TIME ZONE NOT NULL,
     ingested_at_utc TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
@@ -51,7 +52,8 @@ CREATE TABLE post_mentions (
     trace_id VARCHAR(255) NOT NULL,
     first_seen_utc TIMESTAMP WITH TIME ZONE NOT NULL,
     ingested_at_utc TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    payload_sha256 VARCHAR(64) NOT NULL
+    payload_sha256 VARCHAR(64) NOT NULL,
+    CONSTRAINT uq_post_mention UNIQUE (post_id, mention_symbol)
 );
 
 CREATE TABLE post_signals (
@@ -59,10 +61,17 @@ CREATE TABLE post_signals (
     post_id VARCHAR(255) REFERENCES raw_posts(id),
     mention_symbol VARCHAR(50) NOT NULL,
     sentiment DECIMAL(5,2),
+    price_target DECIMAL(15,2),
+    catalyst_event VARCHAR(255),
+    catalyst_urgency VARCHAR(50),
+    concepts JSONB,
+    people JSONB,
+    products JSONB,
     trace_id VARCHAR(255) NOT NULL,
     first_seen_utc TIMESTAMP WITH TIME ZONE NOT NULL,
     ingested_at_utc TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    payload_sha256 VARCHAR(64) NOT NULL
+    payload_sha256 VARCHAR(64) NOT NULL,
+    CONSTRAINT uq_post_signal UNIQUE (post_id, mention_symbol)
 );
 
 -- Security Master
@@ -134,7 +143,8 @@ CREATE TABLE sec_company_facts (
     trace_id VARCHAR(255) NOT NULL,
     first_seen_utc TIMESTAMP WITH TIME ZONE NOT NULL,
     ingested_at_utc TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    payload_sha256 VARCHAR(64) NOT NULL
+    payload_sha256 VARCHAR(64) NOT NULL,
+    CONSTRAINT uq_company_fact UNIQUE (cik, fact_name, filed_date)
 );
 
 CREATE TABLE sec_13f_filings (
@@ -160,7 +170,8 @@ CREATE TABLE sec_13f_holdings (
     trace_id VARCHAR(255) NOT NULL,
     first_seen_utc TIMESTAMP WITH TIME ZONE NOT NULL,
     ingested_at_utc TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    payload_sha256 VARCHAR(64) NOT NULL
+    payload_sha256 VARCHAR(64) NOT NULL,
+    CONSTRAINT uq_13f_holding UNIQUE (accession_number, cusip)
 );
 
 -- Feature Store
@@ -200,3 +211,31 @@ CREATE TABLE holdings_crowd_asof (
     payload_sha256 VARCHAR(64) NOT NULL,
     PRIMARY KEY (figi, asof_date)
 );
+
+-- Macro Events (News)
+CREATE TABLE macro_events (
+    id VARCHAR(64) PRIMARY KEY,
+    title TEXT NOT NULL,
+    url TEXT NOT NULL,
+    source VARCHAR(255) NOT NULL,
+    published_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    description TEXT,
+    macro_category VARCHAR(100),
+    impact_direction VARCHAR(10),
+    affected_tickers JSONB,
+    affected_sectors JSONB,
+    key_figures JSONB,
+    summary TEXT,
+    trace_id VARCHAR(255) NOT NULL,
+    first_seen_utc TIMESTAMP WITH TIME ZONE NOT NULL,
+    ingested_at_utc TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    payload_sha256 VARCHAR(64) NOT NULL
+);
+
+-- Performance Indexes for PIT queries
+CREATE INDEX idx_raw_posts_source_time ON raw_posts (source_time_utc);
+CREATE INDEX idx_raw_posts_first_seen ON raw_posts (first_seen_utc);
+CREATE INDEX idx_post_signals_symbol ON post_signals (mention_symbol);
+CREATE INDEX idx_sec_facts_cik_date ON sec_company_facts (cik, filed_date);
+CREATE INDEX idx_listing_history_ticker ON listing_symbol_history (ticker, effective_date);
+CREATE INDEX idx_13f_holdings_cusip ON sec_13f_holdings (cusip);

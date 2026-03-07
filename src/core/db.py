@@ -36,12 +36,16 @@ class Database:
     def fetch_all(self, query: str, params: Optional[tuple] = None) -> List[Dict[str, Any]]:
         with self.get_cursor() as cursor:
             cursor.execute(query, params)
-            return cursor.fetchall()
+            result = cursor.fetchall()
+            self.conn.commit()  # Release implicit read transaction lock
+            return result
             
     def fetch_one(self, query: str, params: Optional[tuple] = None) -> Optional[Dict[str, Any]]:
         with self.get_cursor() as cursor:
             cursor.execute(query, params)
-            return cursor.fetchone()
+            result = cursor.fetchone()
+            self.conn.commit()  # Release implicit read transaction lock
+            return result
 
     def execute(self, query: str, params: Optional[tuple] = None) -> None:
         try:
@@ -54,9 +58,14 @@ class Database:
             raise e
             
     def execute_many(self, query: str, params_list: List[tuple]) -> None:
-        with self.get_cursor() as cursor:
-            cursor.executemany(query, params_list)
-            self.conn.commit()
+        try:
+            with self.get_cursor() as cursor:
+                cursor.executemany(query, params_list)
+                self.conn.commit()
+        except Exception as e:
+            if self.conn:
+                self.conn.rollback()
+            raise e
 
 # Singleton instance
 db = Database()

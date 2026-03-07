@@ -1,6 +1,5 @@
 from typing import Dict, Any, List
 from datetime import datetime, timezone
-import random
 
 from src.core.job_base import JobBase
 from src.core.obsidian import ObsidianVault
@@ -38,23 +37,18 @@ class SecurityMasterJob(JobBase):
             ticker = val["ticker"]
             name = val["title"]
             
-            # Since we don't have FIGI natively from SEC, we'll generate a placeholder
-            # or rely on AlphaVantage later. For now, generate a deterministic fake FIGI
-            # so the DB constraint holds.
-            fake_figi = f"BBG{cik_str[:8]}"
+            # Since we don't have FIGI natively from SEC, we generate a deterministic
+            # placeholder from the ticker so downstream jobs (price_sync, enrichment)
+            # can resolve Ticker→FIGI→CIK chains. Replace with a real FIGI resolver later.
+            placeholder_figi = f"FIGI_{ticker}"
             
             raw_data.append({
                 "ticker": ticker,
                 "cik": cik_str,
-                "figi": fake_figi,
+                "figi": placeholder_figi,
                 "name": name,
                 "exchange": "UNKNOWN" # SEC doesn't specify exchange here
             })
-            
-            # For this pipeline test we will only process a subset so we don't blow up the DB
-            # but ideally it would do all 10,000+
-            if len(raw_data) >= 10:
-                break
                 
         self.raw_cache = raw_data
         return self.raw_cache

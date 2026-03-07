@@ -70,7 +70,7 @@ Each job emits `job_runs` metadata, structured counts, and JSON logs. Dead lette
 
 ## 12. Operational Constraints
 - All raw data is archived.
-- No LLM parsing in Layer 1 (deterministic logic only).
+- LLM parsing is permitted ONLY for structurizing chaotic text (e.g., social media mentions, sentiment) via strict schemas (e.g., Pydantic + OpenAI/Instructor). It must be deterministic (temperature=0).
 - SQL is the authoritative source for trading decisions.
 
 ## 13. Definition of Production-Ready

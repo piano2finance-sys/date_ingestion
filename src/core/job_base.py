@@ -57,27 +57,27 @@ class JobBase(ABC):
     @abstractmethod
     def plan(self) -> None:
         """Determine what needs to be pulled/processed."""
-        pass
+        ...
 
     @abstractmethod
     def pull_raw(self) -> List[Dict[str, Any]]:
         """Pull raw data from external APIs or storage."""
-        pass
+        ...
 
     @abstractmethod
     def normalize(self, raw_data: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         """Clean and normalize the raw data into canonical forms."""
-        pass
+        ...
 
     @abstractmethod
     def load(self, normalized_data: List[Dict[str, Any]]) -> None:
         """Idempotently load the normalized data into Postgres tables."""
-        pass
+        ...
 
     @abstractmethod
     def render_evidence(self) -> None:
         """Render resulting facts to the Obsidian Vault."""
-        pass
+        ...
 
     def emit(self) -> None:
         """Optional hook to trigger downstream events or systems."""

@@ -1,4 +1,22 @@
+# Python
 venv/
 .venv/
 __pycache__/
+*.pyc
+*.pyo
+
+# Testing
 .pytest_cache/
+.ruff_cache/
+
+# IDE
+.vscode/
+
+# Environment
+.env
+
+# OS
+.DS_Store
+
+# Lock files (managed by uv)
+uv.lock

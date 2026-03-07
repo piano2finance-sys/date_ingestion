@@ -1,4 +1,3 @@
-import pytest
 from src.core.db import Database
 from main import main as run_pipeline
 

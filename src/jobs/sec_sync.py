@@ -1,6 +1,5 @@
 from typing import Dict, Any, List
 from datetime import datetime, timezone
-import uuid
 
 from src.core.job_base import JobBase
 from src.core.obsidian import ObsidianVault
@@ -9,6 +8,7 @@ class SecSyncJob(JobBase):
     def __init__(self, db_instance):
         super().__init__("SEC Filings Sync", db_instance)
         self.vault = ObsidianVault()
+        self._evidence_cache: List[Dict[str, Any]] = []
 
     def plan(self) -> None:
         print(f"[{self.job_name}] Planning SEC sync for recent 10-K, 10-Q, and company facts...")
@@ -42,7 +42,7 @@ class SecSyncJob(JobBase):
                 if "form" in filings:
                     for i, form in enumerate(filings["form"]):
                         if form in ["10-K", "10-Q"]:
-                            accession_number = filings["accessionNumber"][i].replace("-", "")
+                            accession_number = filings["accessionNumber"][i]  # Keep dashes to match 13F format
                             form_type = form
                             filed_date = filings["filingDate"][i]
                             break
@@ -62,10 +62,19 @@ class SecSyncJob(JobBase):
                 # Simple extraction of a few key metrics if they exist
                 for metric in ["Revenues", "NetIncomeLoss", "Assets"]:
                     if metric in us_gaap:
-                        # Get the most recent fact
+                        # Get the most recent annual fact (often CYxxxx for frame)
                         units = us_gaap[metric].get("units", {})
                         if "USD" in units:
-                            latest_fact = units["USD"][-1]
+                            facts = units["USD"]
+                            # Filter for 10-K (annual) or frame containing "CY"
+                            annual_facts = [f for f in facts if f.get("form") in ["10-K", "10-K/A"] or "CY" in str(f.get("frame", ""))]
+                            if annual_facts:
+                                latest_fact = sorted(annual_facts, key=lambda x: x.get("end", ""))[-1]
+                            elif facts:
+                                latest_fact = sorted(facts, key=lambda x: x.get("end", ""))[-1]
+                            else:
+                                continue
+                                
                             extracted_facts.append({
                                 "name": metric,
                                 "value": latest_fact.get("val")
@@ -85,9 +94,39 @@ class SecSyncJob(JobBase):
         return raw_data
 
     def normalize(self, raw_data: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-        return raw_data  # Mock is already clean enough for load
+        from src.core.llm import llm
+
+        for filing in raw_data:
+            facts_text = ", ".join(
+                f"{f['name']}: ${f['value']:,.0f}" for f in filing.get("facts", []) if f.get("value")
+            )
+            if not facts_text:
+                filing["summary"] = f"{filing['form_type']} filed {filing['filed_date']}"
+                continue
+
+            if llm.available:
+                try:
+                    from pydantic import BaseModel, Field
+
+                    class FilingSummary(BaseModel):
+                        summary: str = Field(description="One-sentence summary of the filing's key financial metrics and their market implications.")
+
+                    result = llm.extract(
+                        response_model=FilingSummary,
+                        text=f"CIK: {filing['cik']}, Form Type: {filing['form_type']}, Filed: {filing['filed_date']}\nKey facts: {facts_text}",
+                        system_prompt="You are a financial analyst. Summarize this SEC filing's key metrics in one sentence for a portfolio manager.",
+                    )
+                    filing["summary"] = result.summary
+                except Exception as e:
+                    print(f"[{self.job_name}] LLM summary failed: {e}")
+                    filing["summary"] = f"{filing['form_type']} ({filing['filed_date']}): {facts_text}"
+            else:
+                filing["summary"] = f"{filing['form_type']} ({filing['filed_date']}): {facts_text}"
+
+        return raw_data
 
     def load(self, normalized_data: List[Dict[str, Any]]) -> None:
+        self._evidence_cache = normalized_data  # Cache for render_evidence
         now = datetime.now(timezone.utc)
         
         for data in normalized_data:
@@ -111,6 +150,32 @@ class SecSyncJob(JobBase):
             self.records_processed += 1
 
     def render_evidence(self) -> None:
-        pass
+        print(f"[{self.job_name}] Rendering SEC filing evidence to Obsidian...")
+        for filing in self._evidence_cache:
+            acc = filing["accession_number"].replace("-", "_")
+            filename = f"sec_{filing['form_type'].lower()}_{acc}.md"
+            frontmatter = {
+                "type": "sec_filing",
+                "form_type": filing["form_type"],
+                "cik": filing["cik"],
+                "filed_date": filing["filed_date"],
+                "accession_number": filing["accession_number"],
+                "trace_id": self.trace_id,
+            }
+
+            content = f"# {filing['form_type']} Filing — CIK {filing['cik']}\n\n"
+            content += f"**Filed:** {filing['filed_date']}\n\n"
+
+            if filing.get("summary"):
+                content += f"**AI Summary:** {filing['summary']}\n\n"
+
+            facts = filing.get("facts", [])
+            if facts:
+                content += "## Key Metrics\n\n"
+                for fact in facts:
+                    val = fact.get('value')
+                    if val:
+                        content += f"- **{fact['name']}:** ${val:,.0f}\n"
+
+            self.vault.write_evidence(filename, frontmatter, content)
         
-import random

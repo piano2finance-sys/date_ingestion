@@ -1,5 +1,0 @@
-pyyaml
-psycopg2-binary
-fastapi
-uvicorn
-testcontainers
